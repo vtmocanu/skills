@@ -173,3 +173,38 @@ class TestSavedCheckpoint(ForwardGuardBase):
         with mock.patch.object(sp_forward_guard, "MAX_CATCHUP_BYTES", 16):
             rc, _out, err = self.send()
         self.assert_sent(rc, err)
+
+    def test_growth_during_the_read_keeps_the_send(self):
+        self.save_open_turn()
+        from session_peers import forward_guard as sp_forward_guard
+
+        real = os.fstat
+        calls = []
+
+        def fstat(fd):
+            st = real(fd)
+            calls.append(fd)
+            if len(calls) == 2:  # the after-read snapshot sees an appended line
+                fields = list(st)
+                fields[6] += 64  # st_size
+                return os.stat_result(fields)
+            return st
+
+        with mock.patch.object(sp_forward_guard.os, "fstat", side_effect=fstat):
+            rc, _out, err = self.send()
+        self.assert_sent(rc, err)
+
+    def test_a_rollout_removed_after_the_read_keeps_the_send(self):
+        self.save_open_turn()
+        from session_peers import forward_guard as sp_forward_guard
+
+        real_stat = os.stat
+
+        def stat(path, *args, **kwargs):
+            if str(path) == str(self.rollout):
+                raise FileNotFoundError(path)
+            return real_stat(path, *args, **kwargs)
+
+        with mock.patch.object(sp_forward_guard.os, "stat", side_effect=stat):
+            rc, _out, err = self.send()
+        self.assert_sent(rc, err)

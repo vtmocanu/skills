@@ -63,22 +63,36 @@ def _verified_tail(path, tail_state):
     """The checkpoint read forward to the rollout's end, or None when that cannot be verified.
 
     A private copy: the checkpoint can lag the rollout, so it is read forward
-    with the shim's own boundary parser and never written back. The parser
-    absorbs read errors and truncation and would leave the checkpoint's old
-    open turn in place, so the read only counts when it provably reached the
-    end of the file: no shrink, a bounded catch-up, and a cursor that lands
-    exactly on the size taken before the read.
+    with the shim's own turn parser and never written back. The bytes come
+    from one opened-file snapshot, bounded before they are read: no shrink, a
+    catch-up under MAX_CATCHUP_BYTES, every byte up to the snapshot read, the
+    last one a newline, and the file unchanged and still at that path after
+    the read. Anything else keeps the send.
     """
     try:
         cursor = int(tail_state.get("cursor") or 0)
-        size = os.path.getsize(path)
+        with open(path, "rb") as fh:
+            before = os.fstat(fh.fileno())
+            size = before.st_size
+            if size < cursor or size - cursor > MAX_CATCHUP_BYTES:
+                return None
+            fh.seek(cursor)
+            data = fh.read(size - cursor)
+            after = os.fstat(fh.fileno())
+        current = os.stat(path)
     except (OSError, TypeError, ValueError):
         return None
-    if size < cursor or size - cursor > MAX_CATCHUP_BYTES:
+    if len(data) != size - cursor or (data and not data.endswith(b"\n")):
+        return None
+    snapshot = (before.st_size, before.st_mtime_ns, before.st_ino, before.st_dev)
+    if snapshot != (after.st_size, after.st_mtime_ns, after.st_ino, after.st_dev) or (
+            (current.st_ino, current.st_dev) != (before.st_ino, before.st_dev)):
         return None
     tail = sp_rollout.RolloutTail.from_state(path, json.loads(json.dumps(tail_state)))
+    lines = [part.decode("utf-8", "replace") for part in data.split(b"\n") if part.strip()]
+    tail._read_lines = lambda: iter(lines)  # the parser reads this snapshot, not the file again
     tail.poll(emit_events=False)
-    return tail if tail.cursor == size else None
+    return tail
 
 
 def refusal(thread_id, recipient_sid):
