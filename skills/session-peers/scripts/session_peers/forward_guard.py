@@ -15,6 +15,7 @@ the only one delivered.
 from __future__ import annotations
 
 import json
+import os
 
 from . import claude as sp_claude
 from . import codex as sp_codex
@@ -24,6 +25,9 @@ from . import runtime as sp_runtime
 from . import storage as sp_storage
 
 OVERRIDE_FLAG = "--after-forward-failure"
+# A live shim keeps its checkpoint close to the rollout's end; more unread
+# history than this means the checkpoint is stale, so the send is kept.
+MAX_CATCHUP_BYTES = 8 * 1024 * 1024
 
 
 def forwarded_requester(thread_id):
@@ -39,11 +43,8 @@ def forwarded_requester(thread_id):
         path = (thread or {}).get("rollout_path")
         if not path:
             return None
-        # A private copy: the checkpoint can lag the rollout, so read forward
-        # from it with the shim's own boundary parser, and never write it back.
-        tail = sp_rollout.RolloutTail.from_state(path, json.loads(json.dumps(tail_state)))
-        tail.poll(emit_events=False)
-        if tail.open_turn is None:
+        tail = _verified_tail(path, tail_state)
+        if tail is None or tail.open_turn is None:
             return None  # the turn completed or was aborted: nothing will be forwarded
         tag = (tail.pending.get(tail.open_turn) or {}).get("tag") or {}
         reply_socket, sid = tag.get("reply"), tag.get("sid")
@@ -56,6 +57,28 @@ def forwarded_requester(thread_id):
     except Exception as exc:  # noqa: BLE001 - any doubt keeps the send
         sp_runtime.log("forward guard skipped: %s" % exc)
         return None
+
+
+def _verified_tail(path, tail_state):
+    """The checkpoint read forward to the rollout's end, or None when that cannot be verified.
+
+    A private copy: the checkpoint can lag the rollout, so it is read forward
+    with the shim's own boundary parser and never written back. The parser
+    absorbs read errors and truncation and would leave the checkpoint's old
+    open turn in place, so the read only counts when it provably reached the
+    end of the file: no shrink, a bounded catch-up, and a cursor that lands
+    exactly on the size taken before the read.
+    """
+    try:
+        cursor = int(tail_state.get("cursor") or 0)
+        size = os.path.getsize(path)
+    except (OSError, TypeError, ValueError):
+        return None
+    if size < cursor or size - cursor > MAX_CATCHUP_BYTES:
+        return None
+    tail = sp_rollout.RolloutTail.from_state(path, json.loads(json.dumps(tail_state)))
+    tail.poll(emit_events=False)
+    return tail if tail.cursor == size else None
 
 
 def refusal(thread_id, recipient_sid):

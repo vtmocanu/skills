@@ -120,3 +120,56 @@ class TestAllowed(ForwardGuardBase):
         sp_runtime.write_json_atomic(sp_storage.thread_state_path(self.tid), {"thread_id": self.tid})
         rc, _out, err = self.send()
         self.assert_sent(rc, err)
+
+
+class TestSavedCheckpoint(ForwardGuardBase):
+    """The checkpoint already holds the tagged open turn; only a verified read to EOF may use it."""
+
+    def save_open_turn(self):
+        self.open_turn()
+        tag = sp_protocol.build_tag("cc-main", self.sid, self.listener.path, "m-1")
+        tag_dict, _body = sp_protocol.parse_tag(tag + "\nplease review")
+        sp_runtime.write_json_atomic(
+            sp_storage.thread_state_path(self.tid),
+            {"thread_id": self.tid, "name": "codex-uzi", "tail": {
+                "cursor": os.path.getsize(self.rollout), "open_turn": "t1",
+                "pending": {"t1": {"tag": tag_dict, "text": "please review"}}, "last_boundary": "started"}},
+        )
+
+    def assert_sent(self, rc, err):
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(len(wait_for(lambda: self.listener.of_type("user"))), 1)
+
+    def test_a_current_checkpoint_with_an_intact_rollout_is_refused(self):
+        self.save_open_turn()
+        rc, _out, err = self.send()
+        self.assert_refused(rc, err)
+
+    def test_a_missing_rollout_keeps_the_send(self):
+        self.save_open_turn()
+        os.unlink(self.rollout)
+        rc, _out, err = self.send()
+        self.assert_sent(rc, err)
+
+    def test_a_truncated_rollout_keeps_the_send(self):
+        self.save_open_turn()
+        with open(self.rollout, "r+b") as fh:
+            fh.truncate(10)
+        rc, _out, err = self.send()
+        self.assert_sent(rc, err)
+
+    def test_a_partial_trailing_line_keeps_the_send(self):
+        self.save_open_turn()
+        with open(self.rollout, "ab") as fh:
+            fh.write(b'{"type": "event_msg", "payload": {"type": "task_comp')
+        rc, _out, err = self.send()
+        self.assert_sent(rc, err)
+
+    def test_an_over_budget_catch_up_keeps_the_send(self):
+        self.save_open_turn()
+        append(self.rollout, assistant_item("x" * 64))
+        from session_peers import forward_guard as sp_forward_guard
+
+        with mock.patch.object(sp_forward_guard, "MAX_CATCHUP_BYTES", 16):
+            rc, _out, err = self.send()
+        self.assert_sent(rc, err)
