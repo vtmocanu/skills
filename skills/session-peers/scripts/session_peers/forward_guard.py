@@ -84,9 +84,10 @@ def _verified_tail(path, tail_state):
         return None
     if len(data) != size - cursor or (data and not data.endswith(b"\n")):
         return None
-    snapshot = (before.st_size, before.st_mtime_ns, before.st_ino, before.st_dev)
-    if snapshot != (after.st_size, after.st_mtime_ns, after.st_ino, after.st_dev) or (
-            (current.st_ino, current.st_dev) != (before.st_ino, before.st_dev)):
+    def snap(st):
+        return (st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)
+
+    if not snap(before) == snap(after) == snap(current):
         return None
     tail = sp_rollout.RolloutTail.from_state(path, json.loads(json.dumps(tail_state)))
     lines = [part.decode("utf-8", "replace") for part in data.split(b"\n") if part.strip()]

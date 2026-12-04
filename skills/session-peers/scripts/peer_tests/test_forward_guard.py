@@ -1,5 +1,6 @@
 """Forward guard: a Codex turn's direct `send` to the session its shim already forwards the answer to is refused."""
 
+import types
 from unittest import mock
 
 from peer_tests.support import *  # noqa: F401,F403
@@ -122,6 +123,12 @@ class TestAllowed(ForwardGuardBase):
         self.assert_sent(rc, err)
 
 
+def grown(st, by=64):
+    """A stat snapshot of the same file after an append (os.stat_result(list(st)) would drop st_mtime_ns)."""
+    return types.SimpleNamespace(st_size=st.st_size + by, st_mtime_ns=st.st_mtime_ns,
+                                 st_ino=st.st_ino, st_dev=st.st_dev)
+
+
 class TestSavedCheckpoint(ForwardGuardBase):
     """The checkpoint already holds the tagged open turn; only a verified read to EOF may use it."""
 
@@ -185,9 +192,7 @@ class TestSavedCheckpoint(ForwardGuardBase):
             st = real(fd)
             calls.append(fd)
             if len(calls) == 2:  # the after-read snapshot sees an appended line
-                fields = list(st)
-                fields[6] += 64  # st_size
-                return os.stat_result(fields)
+                return grown(st)  # the after-read snapshot sees an appended line
             return st
 
         with mock.patch.object(sp_forward_guard.os, "fstat", side_effect=fstat):
@@ -208,3 +213,37 @@ class TestSavedCheckpoint(ForwardGuardBase):
         with mock.patch.object(sp_forward_guard.os, "stat", side_effect=stat):
             rc, _out, err = self.send()
         self.assert_sent(rc, err)
+
+    def test_growth_seen_only_by_the_final_path_stat_keeps_the_send(self):
+        self.save_open_turn()
+        from session_peers import forward_guard as sp_forward_guard
+
+        real_stat = os.stat
+
+        def stat(path, *args, **kwargs):
+            st = real_stat(path, *args, **kwargs)
+            if str(path) == str(self.rollout):
+                return grown(st)  # an append after the second fstat
+            return st
+
+        with mock.patch.object(sp_forward_guard.os, "stat", side_effect=stat):
+            rc, _out, err = self.send()
+        self.assert_sent(rc, err)
+
+    def test_unchanged_snapshots_through_the_same_patches_are_still_refused(self):
+        """Control: the stat patches above change only the size, so an unchanged copy must refuse."""
+        self.save_open_turn()
+        from session_peers import forward_guard as sp_forward_guard
+
+        real_fstat, real_stat = os.fstat, os.stat
+
+        ino = os.stat(self.rollout).st_ino
+
+        def same(st):
+            return grown(st, by=0) if st.st_ino == ino else st
+
+        with mock.patch.object(sp_forward_guard.os, "fstat", side_effect=lambda fd: same(real_fstat(fd))), \
+                mock.patch.object(sp_forward_guard.os, "stat",
+                                  side_effect=lambda path, *a, **k: same(real_stat(path, *a, **k))):
+            rc, _out, err = self.send()
+        self.assert_refused(rc, err)
