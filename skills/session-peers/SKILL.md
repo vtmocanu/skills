@@ -358,7 +358,10 @@ mean dead; a missing Claude `procStart` is also unverified.
 - When this turn starts with `[session-peers from=@NAME ...]`, write the
   complete answer as the final message. The shim forwards it after the turn.
   Do not claim delivery until the log confirms it, and use direct `send` only
-  after forwarding is confirmed to have failed. Never send both ways.
+  after forwarding is confirmed to have failed. Never send both ways: `send`
+  to the session that asked this turn exits 3 while its shim can forward,
+  unless `--after-forward-failure` is passed. Put the verdict on the first
+  line and leave delivery receipts and message ids out of the final message.
 - To address another known contact, put `@<claude-session-name>` on the first
   line of the final message. Prior verified contact is required unless the
   user enabled `SESSION_PEERS_ALLOW_UNSOLICITED=1`; addressing the current

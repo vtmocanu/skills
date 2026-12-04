@@ -151,6 +151,12 @@ def cmd_send(args):
         sys.stderr.write("error: %s\n" % exc)
         return 1
     if buddy_alias:
+        # The alias already resolved to a typed id: no lookup is needed to guard it.
+        typed = str(args.to or "")
+        if typed.startswith("cc:") and sp_runtime.is_uuid(typed[len("cc:") :]):
+            if (refused := _forwarded_answer_refusal(args, typed[len("cc:") :])) is not None:
+                sys.stderr.write(refused)
+                return 3
         route = _buddy_channel_route(args)
         if len(route) == 3:
             from . import channels as sp_channels
@@ -168,7 +174,33 @@ def cmd_send(args):
         return 1
     if (refused := sp_routes.check(args, "send", "to")) is not None:
         return refused
+    # The route check resolved the recipient once; the guard reuses that id.
+    checked = getattr(args, "route_checked", None) or {}
+    if checked.get("kind") == "cc" and checked.get("runtime") == "claude":
+        if (refused := _forwarded_answer_refusal(args, checked.get("id"))) is not None:
+            sys.stderr.write(refused)
+            return 3
     return _dispatch_send(args)
+
+
+def _forwarded_answer_refusal(args, recipient_sid):
+    """The refusal text when this Codex turn's shim already forwards the answer to ``recipient_sid``, else None.
+
+    Called with an already-resolved Claude session id, before anything is
+    recorded or sent, so it adds no recipient lookup. Only a Codex sender can
+    duplicate a forwarded answer; any doubt keeps the send.
+    """
+    if getattr(args, "after_forward_failure", False) or not recipient_sid:
+        return None
+    try:
+        thread_id = sp_identity._thread_from_args(args)
+    except ValueError:
+        return None
+    if not thread_id:
+        return None
+    from . import forward_guard as sp_forward_guard
+
+    return sp_forward_guard.refusal(thread_id, recipient_sid)
 
 
 def _dispatch_send(args, claude_sender_sid=None):
