@@ -165,6 +165,9 @@ def _register_messaging(sub):
     p_send.add_argument("--allow-reply-wake", nargs="?", const=600, type=float, metavar="SECONDS",
                         help="consent to one matching reply waking this OpenCode sender (default 600s, max 3600s)")
     p_send.add_argument("--in-reply-to", metavar="MESSAGE_ID", help="consume an exact request's one-shot reply-wake grant")
+    p_send.add_argument("--after-forward-failure", action="store_true",
+                        help="Codex: send directly to the session that asked this turn, only after the "
+                             "shim's forwarding of the final message failed")
     p_send.set_defaults(func=sp_messaging.cmd_send)
 
     p_revoke = sub.add_parser("reply-wake", help="revoke requester-consented reply wake")
