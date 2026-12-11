@@ -68,6 +68,11 @@ def number(value, minimum=0):
             and math.isfinite(value) and value >= minimum)
 
 
+def bounded_int(value, limit):
+    """A positive integer below limit; checked before any float conversion."""
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value < limit
+
+
 def read_json(path):
     with open(path, encoding="utf-8") as stream:
         return json.load(stream)
@@ -188,14 +193,24 @@ def context(sid, paths, readings, now, default_window, warnings):
     # while it is on (often ~400k of a 1M model), and stdin never names that
     # window. Scaling by this session's own last ratio carries its effective
     # denominator forward; the floor keeps integer rounding error near 5%.
+    # A `tokens` export was already computed against its reported window, so
+    # reuse that window instead of reversing its rounded percentage. A native
+    # 100% may be clamped, so it cannot calibrate a ratio.
     own = data if data and usage["model"] and 0 <= now - data["ts"] < 86400 else None
-    if (own and (own.get("effective_model_id") or own.get("model_id")) == usage["model"]
-            and own["used_pct"] >= SESSION_RATIO_MIN_PCT
-            and isinstance(own.get("used_tokens"), int) and not isinstance(own["used_tokens"], bool)
-            and own["used_tokens"] > 0):
-        return {"pct": math.floor(usage["tokens"] * own["used_pct"] / own["used_tokens"]),
-                "quality": "est", "source": usage["path"], "ts": usage["ts"], "age": now - usage["ts"],
-                "tokens": usage["tokens"], "window": round(own["used_tokens"] * 100 / own["used_pct"]),
+    if own and (own.get("effective_model_id") or own.get("model_id")) != usage["model"]:
+        own = None
+    own_pct = None
+    if own and own["source"] == "tokens" and bounded_int(own.get("context_window_size"), 10**9):
+        own_window = own["context_window_size"]
+        own_pct = math.floor(usage["tokens"] * 100 / own_window)
+    elif (own and own["source"] == "native"
+          and SESSION_RATIO_MIN_PCT <= own["used_pct"] < 100
+          and bounded_int(own.get("used_tokens"), 10**15)):
+        own_window = round(own["used_tokens"] * 100 / own["used_pct"])
+        own_pct = math.floor(usage["tokens"] * own["used_pct"] / own["used_tokens"])
+    if own_pct is not None:
+        return {"pct": own_pct, "quality": "est", "source": usage["path"], "ts": usage["ts"],
+                "age": now - usage["ts"], "tokens": usage["tokens"], "window": own_window,
                 "window_source": "session-export", "model": usage["model"],
                 "runtime_version": own.get("cc_version")}
     learned = [item for item in readings.values()

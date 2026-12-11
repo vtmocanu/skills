@@ -214,14 +214,35 @@ class ContextTests(FixtureCase):
         full = self.ctx({SID: self.reading(used_pct=15, used_tokens=147648, ts=NOW - 600)})
         self.assertEqual((full["pct"], full["window_source"]), (22, "session-export"))
 
+    def test_own_tokens_export_reuses_its_reported_window(self):
+        # A tokens-source percentage is already floored against the full
+        # window; reversing 199999/19% would estimate 52% for 550000 tokens.
+        self.transcript({"input_tokens": 50000, "cache_read_input_tokens": 500000,
+                         "cache_creation_input_tokens": 0})
+        own = self.reading(source="tokens", used_pct=19, used_tokens=199999, ts=NOW - 600)
+        ctx = self.ctx({SID: own})
+        self.assertEqual((ctx["pct"], ctx["window"], ctx["window_source"]), (55, 1000000, "session-export"))
+        for size in (0, True, 10**9, 10**400, None):
+            with self.subTest(size=size):
+                row = dict(own, context_window_size=size)
+                self.assertNotEqual(self.ctx({SID: row})["window_source"], "session-export")
+
+    def test_malformed_own_export_does_not_interrupt_collection(self):
+        self.transcript()
+        self.write(self.exports / (SID + ".json"), self.reading(used_tokens=10**400, ts=NOW - 600))
+        ctx = self.ctx(sk.exports(self.exports, NOW, self.warnings))
+        self.assertEqual((ctx["quality"], ctx["window_source"], ctx["window"]),
+                         ("est", "learned-export", 1000000))
+
     def test_own_ratio_preferred_over_learned_and_its_guards(self):
         self.transcript()
         other = self.reading(session_id="other", ts=NOW - 200)
         own = self.reading(used_pct=30, used_tokens=120000, ts=NOW - 600)
         ctx = self.ctx({SID: own, "other": other})
         self.assertEqual((ctx["pct"], ctx["window_source"]), (37, "session-export"))
-        for changes in ({"used_pct": 9}, {"used_tokens": None}, {"used_tokens": 0},
-                        {"used_tokens": True}, {"used_tokens": 1.5}, {"effective_model_id": "other"},
+        for changes in ({"used_pct": 9}, {"used_pct": 100}, {"used_tokens": None}, {"used_tokens": 0},
+                        {"used_tokens": True}, {"used_tokens": 1.5}, {"used_tokens": 10**15},
+                        {"used_tokens": 10**400}, {"effective_model_id": "other"},
                         {"ts": NOW - 86400}, {"ts": NOW + 1}):
             with self.subTest(changes=changes):
                 row = self.reading(used_pct=30, used_tokens=120000, ts=NOW - 600)

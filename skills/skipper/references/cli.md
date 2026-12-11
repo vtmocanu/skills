@@ -110,10 +110,12 @@ age from zero inclusive to 180 seconds exclusive. Ignore extra fields. Export
 files never establish liveness. Record runtime version and model when available.
 
 Otherwise sum the latest non-synthetic assistant's input, cache-read and
-cache-creation tokens. Require all three nonnegative finite fields. First scale
-by the session's own valid export for the same serving model published within
-24 hours, with integer `used_tokens` above zero and `used_pct` at least 10:
-`tokens * used_pct / used_tokens`, window `used_tokens * 100 / used_pct`. Claude
+cache-creation tokens. Require all three nonnegative finite fields. First use
+the session's own valid export for the same serving model published within 24
+hours: a `tokens` export's `context_window_size` (integer, 1 to 10^9 exclusive),
+or for a `native` export with `used_pct` 10 to 99 and integer `used_tokens` 1 to
+10^15 exclusive, `tokens * used_pct / used_tokens` (window `used_tokens * 100 /
+used_pct`; a 100% may be clamped, so it never calibrates). Claude
 Code v2.1.336+ reports `used_pct` against the auto-compact window while it is on
 (often about 400k of a 1M model), so this keeps estimates on the same scale as
 exact readings and handover thresholds. Otherwise select the
