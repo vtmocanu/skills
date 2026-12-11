@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `skipper`: stale-export context estimates scale by the session's own last export ratio (`session-export` provenance), so they stay on Claude Code v2.1.336+'s auto-compact-relative scale. Previously a session at 55% of a ~400k auto-compact window estimated about 22% against the full 1M window and missed the handover threshold. Other fallbacks are unchanged.
+
 ## [0.56.0] - 2026-11-19
 
 ### Added

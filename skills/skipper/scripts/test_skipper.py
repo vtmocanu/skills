@@ -182,7 +182,8 @@ class ContextTests(FixtureCase):
 
     def test_fallback_order_learned_configured_builtin(self):
         self.transcript()
-        learned = self.ctx({SID: self.reading(ts=NOW - 200, context_window_size=300000)}, 600000)
+        other = self.reading(session_id="other", ts=NOW - 200, context_window_size=300000)
+        learned = self.ctx({"other": other}, 600000)
         self.assertEqual((learned["pct"], learned["window_source"]), (50, "learned-export"))
         configured = self.ctx(default=600000)
         self.assertEqual((configured["pct"], configured["window_source"]), (25, "configured"))
@@ -194,9 +195,59 @@ class ContextTests(FixtureCase):
         for changes in ({"effective_model_id": "other", "ts": NOW - 200},
                         {"ts": NOW - 86400}, {"ts": NOW + 1}):
             with self.subTest(changes=changes):
-                self.assertEqual(self.ctx({SID: self.reading(**changes)})["window_source"], "builtin")
-        row = self.reading(model_id="other", effective_model_id="model-a", ts=NOW - 200)
-        self.assertEqual(self.ctx({SID: row})["window_source"], "learned-export")
+                row = self.reading(session_id="other", **changes)
+                self.assertEqual(self.ctx({"other": row})["window_source"], "builtin")
+        row = self.reading(session_id="other", model_id="other", effective_model_id="model-a", ts=NOW - 200)
+        self.assertEqual(self.ctx({"other": row})["window_source"], "learned-export")
+
+    def test_stale_own_export_scales_by_compact_relative_ratio(self):
+        # 75513 tokens read 19% against a ~400k auto-compact window of a 1M
+        # model; 220000 tokens must estimate near the 55% handover point,
+        # not 22% of the full window.
+        self.transcript({"input_tokens": 20000, "cache_read_input_tokens": 200000,
+                         "cache_creation_input_tokens": 0})
+        own = self.reading(used_pct=19, used_tokens=75513, ts=NOW - 600)
+        ctx = self.ctx({SID: own})
+        self.assertEqual((ctx["pct"], ctx["quality"], ctx["window_source"], ctx["window"]),
+                         (55, "est", "session-export", 397437))
+        # Auto-compact off: the ratio is the full window, as before.
+        full = self.ctx({SID: self.reading(used_pct=15, used_tokens=147648, ts=NOW - 600)})
+        self.assertEqual((full["pct"], full["window_source"]), (22, "session-export"))
+
+    def test_own_tokens_export_reuses_its_reported_window(self):
+        # A tokens-source percentage is already floored against the full
+        # window; reversing 199999/19% would estimate 52% for 550000 tokens.
+        self.transcript({"input_tokens": 50000, "cache_read_input_tokens": 500000,
+                         "cache_creation_input_tokens": 0})
+        own = self.reading(source="tokens", used_pct=19, used_tokens=199999, ts=NOW - 600)
+        ctx = self.ctx({SID: own})
+        self.assertEqual((ctx["pct"], ctx["window"], ctx["window_source"]), (55, 1000000, "session-export"))
+        for size in (0, True, 10**9, 10**400, None):
+            with self.subTest(size=size):
+                row = dict(own, context_window_size=size)
+                self.assertNotEqual(self.ctx({SID: row})["window_source"], "session-export")
+
+    def test_malformed_own_export_does_not_interrupt_collection(self):
+        self.transcript()
+        self.write(self.exports / (SID + ".json"), self.reading(used_tokens=10**400, ts=NOW - 600))
+        ctx = self.ctx(sk.exports(self.exports, NOW, self.warnings))
+        self.assertEqual((ctx["quality"], ctx["window_source"], ctx["window"]),
+                         ("est", "learned-export", 1000000))
+
+    def test_own_ratio_preferred_over_learned_and_its_guards(self):
+        self.transcript()
+        other = self.reading(session_id="other", ts=NOW - 200)
+        own = self.reading(used_pct=30, used_tokens=120000, ts=NOW - 600)
+        ctx = self.ctx({SID: own, "other": other})
+        self.assertEqual((ctx["pct"], ctx["window_source"]), (37, "session-export"))
+        for changes in ({"used_pct": 9}, {"used_pct": 100}, {"used_tokens": None}, {"used_tokens": 0},
+                        {"used_tokens": True}, {"used_tokens": 1.5}, {"used_tokens": 10**15},
+                        {"used_tokens": 10**400}, {"effective_model_id": "other"},
+                        {"ts": NOW - 86400}, {"ts": NOW + 1}):
+            with self.subTest(changes=changes):
+                row = self.reading(used_pct=30, used_tokens=120000, ts=NOW - 600)
+                row.update(changes)
+                self.assertEqual(self.ctx({SID: row, "other": other})["window_source"], "learned-export")
 
     def test_missing_invalid_and_negative_usage_unknown(self):
         for usage in ({}, {"input_tokens": -1}, {"input_tokens": True},

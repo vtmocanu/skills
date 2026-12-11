@@ -110,12 +110,22 @@ age from zero inclusive to 180 seconds exclusive. Ignore extra fields. Export
 files never establish liveness. Record runtime version and model when available.
 
 Otherwise sum the latest non-synthetic assistant's input, cache-read and
-cache-creation tokens. Require all three nonnegative finite fields. Select the
+cache-creation tokens. Require all three nonnegative finite fields. First use
+the session's own valid export for the same serving model published within 24
+hours: a `tokens` export's `context_window_size` (integer, 1 to 10^9 exclusive),
+or for a `native` export with `used_pct` 10 to 99 and integer `used_tokens` 1 to
+10^15 exclusive, `tokens * used_pct / used_tokens` (window `used_tokens * 100 /
+used_pct`; a 100% may be clamped, so it never calibrates). Claude
+Code v2.1.336+ reports `used_pct` against the auto-compact window while it is on
+(often about 400k of a 1M model), so this keeps estimates on the same scale as
+exact readings and handover thresholds. Otherwise select the
 window from a valid native/tokens export for the same serving model published
 within 24 hours, then `SKIPPER_DEFAULT_CONTEXT_WINDOW` (positive integer), then
 200000, the conservative built-in fallback window. It errs high when the actual
 window is larger; the learned and configured windows still take precedence.
-Record `learned-export`, `configured` or `builtin` window provenance.
+Record `session-export`, `learned-export`, `configured` or `builtin` window provenance.
+The last three use the full model window, so they can read low while auto-compact
+is on.
 Always label transcript values `est`; missing/invalid usage means `unknown`.
 Retain age in JSON; a fresh export publication does not mean a fresh API response.
 Show percentage only in tables and `ctx est` beside the state. Show `?` for unknown
