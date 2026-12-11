@@ -20,6 +20,7 @@ import uuid
 ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 OPENCODE_ID = re.compile(r"ses_[A-Za-z0-9]{8,64}")
 SCOPES = {"merges", "pushes-ci", "dispatches"}
+SESSION_RATIO_MIN_PCT = 10  # below this, a rounded used_pct makes the ratio unreliable
 STATES = {
     "command": {"queued": {"accepted", "done", "superseded"},
                 "accepted": {"blocked", "done", "superseded"},
@@ -183,6 +184,20 @@ def context(sid, paths, readings, now, default_window, warnings):
     usage = transcript_usage(paths() if callable(paths) else paths, warnings)
     if not usage or usage["tokens"] is None:
         return {"pct": None, "quality": "unknown", "source": "transcript"}
+    # Claude Code v2.1.336+ reports used_pct against the auto-compact window
+    # while it is on (often ~400k of a 1M model), and stdin never names that
+    # window. Scaling by this session's own last ratio carries its effective
+    # denominator forward; the floor keeps integer rounding error near 5%.
+    own = data if data and usage["model"] and 0 <= now - data["ts"] < 86400 else None
+    if (own and (own.get("effective_model_id") or own.get("model_id")) == usage["model"]
+            and own["used_pct"] >= SESSION_RATIO_MIN_PCT
+            and isinstance(own.get("used_tokens"), int) and not isinstance(own["used_tokens"], bool)
+            and own["used_tokens"] > 0):
+        return {"pct": math.floor(usage["tokens"] * own["used_pct"] / own["used_tokens"]),
+                "quality": "est", "source": usage["path"], "ts": usage["ts"], "age": now - usage["ts"],
+                "tokens": usage["tokens"], "window": round(own["used_tokens"] * 100 / own["used_pct"]),
+                "window_source": "session-export", "model": usage["model"],
+                "runtime_version": own.get("cc_version")}
     learned = [item for item in readings.values()
                if usage["model"] and (item.get("effective_model_id") or item.get("model_id")) == usage["model"]
                and 0 <= now - item["ts"] < 86400
