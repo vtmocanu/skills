@@ -42,7 +42,7 @@ Scan the conversation for these signals:
 | **Preferences** | LOW | Repeated patterns in user choices; implicit style/tool preferences |
 | **Trigger misfire** | HIGH | The skill should have fired but didn't, or the wrong skill fired for the request (a `description`/trigger problem, not a body problem) |
 
-**Do not capture** as skill changes: one-off or context-specific instructions ("just this time", "only in this repo"), questions, vague praise with no identifiable cause, or anything that would not generalize to future runs. Reflect durable, generalizable signals only.
+**Do not capture** as skill changes: one-off or context-specific instructions ("just this time", "only in this repo"), questions, vague praise with no identifiable cause, anything that would not generalize to future runs, or anything the model already handled correctly without instruction this session (it diagnosed, recovered or decided unaided). Capture only what it got wrong, could not find, or had to be told. Reflect durable, generalizable signals only.
 
 Route each signal to the resource that owns the behavior:
 
