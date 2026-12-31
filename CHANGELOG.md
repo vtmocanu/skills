@@ -10,6 +10,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `todo-track`: a Claude Code mod shipped as a skill. A floating overlay at the right above the prompt, sized to its items, lists what the user asked for per project (in progress, waiting, next), kept across sessions, with a `/track` command that opens the full list and a tool Claude updates it through. Claude Code only.
 
+### Changed
+
+- `session-peers`, `away-mode`: a session raises its own buddy's spent reply total by 100 without asking the user (maximum 500), for user-requested work that still makes progress. Previously a spent total stalled reviews until the user answered.
+
 ### Fixed
 
 - `skipper`: stale-export context estimates scale by the session's own last export ratio (`session-export` provenance), so they stay on Claude Code v2.1.336+'s auto-compact-relative scale. Previously a session at 55% of a ~400k auto-compact window estimated about 22% against the full 1M window and missed the handover threshold. Other fallbacks are unchanged.
