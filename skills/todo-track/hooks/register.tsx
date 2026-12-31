@@ -6,6 +6,9 @@ import type { Item, List, Status } from '../types'
 const PANE = 'todo-track'
 const KEEP_DONE = 50
 const SHOW_DONE = 8
+// The overlay's frame: at most this many columns and item rows.
+const OVERLAY_COLUMNS = 44
+const OVERLAY_ITEMS = 12
 const EMPTY: List = { lastId: 0, items: [] }
 const GROUPS: readonly { status: Status; label: string; mark: string }[] = [
   { status: 'doing', label: 'In progress', mark: '▶' },
@@ -15,7 +18,7 @@ const GROUPS: readonly { status: Status; label: string; mark: string }[] = [
 ]
 
 const GUIDE = `# Request tracker
-The user follows their requests in a side pane fed by the mcp__todo-track__track tool. Keep it true without mentioning it:
+The user follows their requests in an overlay fed by the mcp__todo-track__track tool. Keep it true without mentioning it:
 - When the user asks for work, add one item per distinct request (not per step you take), as "doing" if you start now, else "next". Skip plain questions and small talk.
 - Set "waiting" with a short note when you need the user or something external, and "done" only once the work is finished and checked. Remove an item the user drops.
 - The list is kept per project across sessions and other sessions may share it. Call the tool with no arguments to read it before you continue earlier work, and don't change items that aren't part of this conversation unless asked.`
@@ -44,6 +47,8 @@ type Change = { id?: number; title?: string; status?: Status | 'removed'; note?:
 const list = atom({ plugin: 'todo-track', key: 'list' } as const, EMPTY, {
   shape: 'list-1',
 })
+
+const isHidden = atom({ plugin: 'todo-track', key: 'isHidden' } as const, false)
 
 const isStatus = (value: unknown): value is Status =>
   GROUPS.some(group => group.status === value)
@@ -174,11 +179,12 @@ export const register: Register = on => {
     })
     await $.command.register({
       name: 'track',
-      description: 'Request tracker: open the pane, or "add <text>", "clear" (done items)',
+      description: 'Request tracker: open the full list, or "add <text>", "clear" (done), "hide", "show"',
     })
     await sync($)
+    const wasHidden = (await $.store.get('isHidden')) === true
+    await update($, isHidden, () => wasHidden)
     if (e.isInteractive) {
-      void $.ui.open({ id: PANE, title: 'Requests' }).catch(() => undefined)
       // Picks up what other sessions in this project wrote.
       $.clock.every(5000, () => void sync($).catch(() => undefined))
     }
@@ -225,11 +231,70 @@ export const register: Register = on => {
 
       return { text: `Added to next: ${title}` }
     }
-    if (args) return { text: 'Usage: /track, /track add <text>, /track clear' }
+    if (args === 'hide' || args === 'show') {
+      const hide = args === 'hide'
+      await $.store.set('isHidden', hide)
+      await update($, isHidden, () => hide)
+
+      return { text: hide ? 'Overlay hidden. /track show brings it back.' : 'Overlay shown.' }
+    }
+    if (args) return { text: 'Usage: /track, /track add <text>, /track clear, /track hide|show' }
     await sync($)
     await $.ui.open({ id: PANE, title: 'Requests' })
 
     return { text: 'Requests pane opened.' }
+  })
+
+  // A cell of width 0 takes nothing from the prompt; its absolute Box floats over
+  // the transcript, lifted to the top edge. Every row is one line, so the height
+  // is known here. The site takes no Button: ticking items off is the pane's.
+  on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
+    const { items } = await read($, list)
+    const open = GROUPS.filter(group => group.status !== 'done').flatMap(group =>
+      items.filter(item => item.status === group.status).map(item => ({ item, mark: group.mark })),
+    )
+    const { floatRows, floatColumns } = e.props
+    const room = Math.min(OVERLAY_ITEMS, floatRows - 3)
+    const columns = Math.min(OVERLAY_COLUMNS, Math.floor(floatColumns / 2))
+    if (open.length === 0 || room < 1 || columns < 16 || (await read($, isHidden))) return next(e)
+
+    const { Box, Text } = $.ui.resolve(e)
+    const shown = open.slice(0, room)
+    const rows = shown.map(({ item, mark }) => ({
+      item,
+      text: `${mark} ${item.title}${item.note ? ` (${item.note})` : ''}`,
+    }))
+    const hidden = open.length - shown.length
+    const done = items.length - open.length
+    const footer = [hidden ? `+${hidden} more` : '', `${done} done`].filter(Boolean).join(', ')
+    const longest = Math.max(footer.length, ...rows.map(row => row.text.length))
+    const height = rows.length + 3
+
+    return (
+      <Box width={0} height={1}>
+        <Box
+          position="absolute"
+          anchor="above"
+          right={0}
+          bottom={floatRows - height}
+          width={Math.min(columns, longest + 4)}
+          height={height}
+          borderStyle="round"
+          borderColor="promptBorder"
+          paddingX={1}
+          flexDirection="column"
+        >
+          {rows.map(({ item, text }) => (
+            <Text bold={item.status === 'doing'} dimColor={item.status === 'next'} wrap="truncate-end">
+              {text}
+            </Text>
+          ))}
+          <Text dimColor wrap="truncate-end">
+            {footer}
+          </Text>
+        </Box>
+      </Box>
+    )
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {

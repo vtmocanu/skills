@@ -69,5 +69,45 @@ test('start registers the tool and command, and the guide joins the prompt', asy
   on('session.start', (_, e) => ({ cwd: e.cwd }))
 
   await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-  expect(seen).toEqual(['tool track', 'command track', 'open'])
+  expect(seen).toEqual(['tool track', 'command track'])
+})
+
+const BESIDE = {
+  plugin: 'todo-track',
+  component: 'BesidePrompt',
+  requestId: 'beside',
+  props: { maxColumns: 20, floatRows: 30, floatColumns: 120, isWorking: false, view: {} },
+} as const
+
+test('the overlay grows with the open items and hides on request', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.root', () => ({ value: '/repo' }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  const frame = async () => {
+    const ui = await $.ui.mount({ ...BESIDE, surface: 'terminal' })
+    const boxes = await ui.findAll({ type: 'Box' })
+    const float = boxes.find(box => box.props.position === 'absolute')?.props
+    const footer = await ui.find({ type: 'Text', text: /done/ })
+    await ui.unmount()
+
+    return { height: float?.height, bottom: float?.bottom, footer: footer?.text }
+  }
+
+  expect(await frame()).toEqual({ height: undefined, bottom: undefined, footer: undefined })
+  await $.tool.call({ tool: TOOL, items: [{ title: 'A' }] } as never)
+  expect(await frame()).toEqual({ height: 4, bottom: 26, footer: '0 done' })
+  await $.tool.call({ tool: TOOL, items: [{ title: 'B' }, { title: 'C', status: 'done' }] } as never)
+  expect(await frame()).toEqual({ height: 5, bottom: 25, footer: '1 done' })
+  await $.tool.call({ tool: TOOL, items: Array.from({ length: 20 }, () => ({ title: 'x' })) } as never)
+  expect(await frame()).toEqual({ height: 15, bottom: 15, footer: '+10 more, 1 done' })
+
+  await $.command.run({ command: 'track', args: 'hide' } as never)
+  expect((await frame()).height).toBe(undefined)
+  await $.command.run({ command: 'track', args: 'show' } as never)
+  expect((await frame()).height).toBe(15)
 })

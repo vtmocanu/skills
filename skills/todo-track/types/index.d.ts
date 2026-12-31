@@ -12,6 +12,6 @@ export type List = { lastId: number; items: Item[] }
 
 declare module 'claude-code' {
   interface PluginState {
-    'todo-track': { list: Shaped<List> }
+    'todo-track': { list: Shaped<List>; isHidden: boolean }
   }
 }

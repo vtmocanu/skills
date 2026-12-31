@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- `todo-track`: a Claude Code mod shipped as a skill. A side pane lists what the user asked for per project (in progress, waiting, next, done), kept across sessions, with a `/track` command and a tool Claude updates it through. Claude Code only.
+- `todo-track`: a Claude Code mod shipped as a skill. A top-right overlay, sized to its items, lists what the user asked for per project (in progress, waiting, next), kept across sessions, with a `/track` command that opens the full list and a tool Claude updates it through. Claude Code only.
 
 ### Fixed
 
