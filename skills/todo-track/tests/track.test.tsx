@@ -1,0 +1,73 @@
+import { expect, mock, test } from 'claude-code/testing'
+
+const PANE = {
+  plugin: 'todo-track',
+  component: 'Pane',
+  requestId: 'todo-track',
+  props: {
+    title: 'Requests',
+    isFocused: false,
+    bodyColumns: 40,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 20 },
+    view: {},
+  },
+} as const
+const TOOL = 'mcp__todo-track__track'
+
+test('requests are added, moved, shown and ticked on every surface', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.root', () => ({ value: '/repo' }))
+
+  await $.tool.call({ tool: TOOL, items: [{ title: 'Fix DNS', status: 'doing' }, { title: 'Bump chart' }] } as never)
+  const ran = await $.tool.call({ tool: TOOL, items: [{ id: 1, status: 'waiting', note: 'needs OK' }] } as never)
+  expect(ran.result).toBe('#1 [waiting] Fix DNS (needs OK)\n#2 [next] Bump chart\n0 done.')
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Text', text: /Waiting \(1\)/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /needs OK/ })).toBeDefined()
+    await ui.press({ key: 'item-2' })
+    expect(await ui.find({ type: 'Text', text: /Done \(1\)/ })).toBeDefined()
+    await ui.press({ key: 'item-2' })
+    expect(await ui.find({ type: 'Text', text: /Next \(1\)/ })).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('a bad change is refused whole', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.root', () => ({ value: '/repo' }))
+
+  const bad = await $.tool.call({ tool: TOOL, items: [{ title: 'A' }, { id: 9, status: 'done' }] } as never)
+  expect(bad.deny).toBe('Nothing changed: no item 9')
+  const after = await $.tool.call({ tool: TOOL } as never)
+  expect(after.result).toBe('No open items.\n0 done.')
+})
+
+test('the list is per project and survives sessions', async ($, on) => {
+  let root = '/a'
+  mock.store(on, { 'list:/a': { lastId: 3, items: [{ id: 3, title: 'Old ask', status: 'next' }] } })
+  mock.clock(on)
+  on('session.root', () => ({ value: root }))
+
+  expect((await $.tool.call({ tool: TOOL } as never)).result).toBe('#3 [next] Old ask\n0 done.')
+  root = '/b'
+  expect((await $.tool.call({ tool: TOOL } as never)).result).toBe('No open items.\n0 done.')
+})
+
+test('start registers the tool and command, and the guide joins the prompt', async ($, on) => {
+  const seen: string[] = []
+  mock.store(on)
+  mock.clock(on)
+  on('session.root', () => ({ value: '/repo' }))
+  on('tool.register', (_, e) => { seen.push(`tool ${e.name}`); return { value: { tool: TOOL } } })
+  on('command.register', (_, e) => { seen.push(`command ${e.name}`); return { value: { command: e.name } } })
+  on('ui.open', () => { seen.push('open'); return { value: { isPlaced: true } } })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+
+  await $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+  expect(seen).toEqual(['tool track', 'command track', 'open'])
+})

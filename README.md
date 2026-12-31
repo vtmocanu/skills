@@ -72,7 +72,7 @@ For automatic updates, install the refresh helper and hook as in [Just agent-kit
 
 ## 📦 All skills
 
-The whole catalog (24 skills), agent-kit included.
+The whole catalog (25 skills), agent-kit included.
 
 ```sh
 npx -y skills@latest add https://github.com/vtmocanu/skills -a claude-code codex -g -y
@@ -111,6 +111,7 @@ npx -y skills@latest add https://github.com/vtmocanu/skills -a claude-code codex
 | [reflect](skills/reflect/SKILL.md) | Analyze the current session and propose improvements to the whole authored skill package, including instructions, scripts, tests, references, templates, assets, and hooks, then test and publish the approved changes. |
 | [skill-maker](skills/skill-maker/SKILL.md) | Author, lint, and publish portable Claude Code, Codex, and OpenCode skills: canonical `.agents/skills` repo layout, Claude compatibility symlinks, cross-agent refresh hooks, agnix linting, and npx distribution scopes. |
 | [status-check](skills/status-check/SKILL.md) | Report what is still open in the session (background jobs, items waiting on you, on another session, on CI or a bot, held items) as one table, once. `/status-check every [N]` repeats it on a session-only timer until nothing is left; `/status-check stop` ends the timer. Read-only. |
+| [todo-track](skills/todo-track/SKILL.md) | Claude Code only. A mod that keeps a side pane of what you asked for in this project: in progress, waiting, next, done. Claude updates it as it works; `/track` opens it, `/track add <text>` queues a request, `/track clear` drops finished ones. The list persists across sessions. |
 | [token-audit](skills/token-audit/SKILL.md) | Audit a Claude Code setup for token waste (report only, change nothing): measure in-scope CLAUDE.md sizes and @imports, MCP servers/tool counts and whether tool deferral is active, any proxy that silently disables it, model/effort and mid-session switches, output-reducing hooks, per-agent model inheritance, cron/loop intervals vs the measured cache TTL, and the newest session log's cache-read/creation/input/output token split; emit one severity-ranked table plus the single highest-leverage fix. |
 | [upgrade-advisor](skills/upgrade-advisor/SKILL.md) | Evaluate a tool, framework, or dependency upgrade: discover the pinned version, find the latest *installable* one, read the changelog across the whole delta, and report which breaking changes actually touch this codebase (by grepping usage), with a safe / blocked / needs-work verdict. |
 

@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `todo-track`: a Claude Code mod shipped as a skill. A side pane lists what the user asked for per project (in progress, waiting, next, done), kept across sessions, with a `/track` command and a tool Claude updates it through. Claude Code only.
+
 ### Fixed
 
 - `skipper`: stale-export context estimates scale by the session's own last export ratio (`session-export` provenance), so they stay on Claude Code v2.1.336+'s auto-compact-relative scale. Previously a session at 55% of a ~400k auto-compact window estimated about 22% against the full 1M window and missed the handover threshold. Other fallbacks are unchanged.
