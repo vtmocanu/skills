@@ -28,8 +28,10 @@ metadata; it preserves unrelated buddy settings. A stale clear cannot revoke a
 successor's grant, and a retry never replenishes that binding's spent replies.
 A busy retired-owner lock refuses the bind without changes; retry later.
 
-**Raising a spent total.** Do this without asking the user, for your own buddy and
-work the user asked for: bind the same buddy again with a total 100 higher.
+**Raising an exhausted total.** A Claude session does this without asking the user,
+only for its own bound Codex buddy at "replies left: 0" and user-requested work that
+still makes progress: bind the same buddy again with the current total plus 100, at
+most 500.
 
 ```bash
 <this skill's directory>/scripts/peers.py buddy set codex:<full-uuid> --replies 200
@@ -37,7 +39,7 @@ work the user asked for: bind the same buddy again with a total 100 higher.
 
 The binding keeps its spent count and the higher total, so 100 of 100 becomes 100
 of 200. Repeat `--uses` if you narrowed them. `budget allow` and `budget reset` do
-not change this total. The maximum is 500; there, tell the user.
+not change this total. When 500 are exhausted, tell the user.
 
 **Longer loops.** A bound Codex buddy's total usually covers a whole working
 session. For another peer, or a buddy bound without a total, raise the reply
@@ -110,4 +112,4 @@ not replenish it. Raising it may deliver a held reply at once.
   (see [the core buddy rules](../SKILL.md#buddy)), or run `peers.py budget reset <name|uuid>` before every send
   from round 4 on: a reset zeroes the count, so the cap trips again three
   replies later. Grant or reset only for a loop the user asked for, never to
-  prolong one that no longer makes progress.
+  prolong an unattended one.

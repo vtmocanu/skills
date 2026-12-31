@@ -12,7 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- `session-peers`, `away-mode`: a session raises its own buddy's spent reply total by 100 without asking the user (maximum 500), for user-requested work that still makes progress. Previously a spent total stalled reviews until the user answered.
+- `session-peers`, `away-mode`: a Claude session raises its own Codex buddy's exhausted reply total by 100 without asking the user (maximum 500), for user-requested work that still makes progress. Previously an exhausted total stalled reviews until the user answered.
 
 ### Fixed
 
