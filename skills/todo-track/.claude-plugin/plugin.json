@@ -1,0 +1,8 @@
+{
+  "name": "todo-track",
+  "version": "0.1.0",
+  "description": "Tracks what you ask Claude to do, per project: in progress, waiting, next, done",
+  "author": { "name": "Vlad Mocanu" },
+  "license": "MIT",
+  "types": "./types/index.d.ts"
+}
