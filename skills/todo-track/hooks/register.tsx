@@ -6,9 +6,9 @@ import type { Item, List, Status } from '../types'
 const PANE = 'todo-track'
 const KEEP_DONE = 50
 const SHOW_DONE = 8
-// The overlay's frame: at most this many columns and item rows.
-const OVERLAY_COLUMNS = 44
-const OVERLAY_ITEMS = 12
+// The most columns the overlay takes. The terminal lets it reach about 40 in
+// from the right edge and 9 rows up from the prompt, whatever the window's size.
+const OVERLAY_COLUMNS = 60
 const EMPTY: List = { lastId: 0, items: [] }
 const GROUPS: readonly { status: Status; label: string; mark: string }[] = [
   { status: 'doing', label: 'In progress', mark: '▶' },
@@ -49,6 +49,16 @@ const list = atom({ plugin: 'todo-track', key: 'list' } as const, EMPTY, {
 })
 
 const isHidden = atom({ plugin: 'todo-track', key: 'isHidden' } as const, false)
+
+// One line where it fits, else two at a word's end, the rest cut.
+function toLines(text: string, columns: number): string[] {
+  if (text.length <= columns) return [text]
+  const space = text.lastIndexOf(' ', columns)
+  const at = space > columns / 2 ? space : columns
+  const rest = `  ${text.slice(at).trim()}`
+
+  return [text.slice(0, at), rest.length > columns ? `${rest.slice(0, columns - 1)}…` : rest]
+}
 
 const isStatus = (value: unknown): value is Status =>
   GROUPS.some(group => group.status === value)
@@ -246,29 +256,33 @@ export const register: Register = on => {
   })
 
   // A cell of width 0 takes nothing from the prompt; its absolute Box floats over
-  // the transcript, lifted to the top edge. Every row is one line, so the height
-  // is known here. The site takes no Button: ticking items off is the pane's.
+  // the transcript, as high as the surface lets it. The lines are cut here, so
+  // the height is known. The site takes no Button: ticking off is the pane's.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
     const { items } = await read($, list)
     const open = GROUPS.filter(group => group.status !== 'done').flatMap(group =>
       items.filter(item => item.status === group.status).map(item => ({ item, mark: group.mark })),
     )
     const { floatRows, floatColumns } = e.props
-    const room = Math.min(OVERLAY_ITEMS, floatRows - 3)
-    const columns = Math.min(OVERLAY_COLUMNS, Math.floor(floatColumns / 2))
-    if (open.length === 0 || room < 1 || columns < 16 || (await read($, isHidden))) return next(e)
+    const columns = Math.min(OVERLAY_COLUMNS, floatColumns)
+    const room = floatRows - 2
+    if (open.length === 0 || room < 2 || columns < 16 || (await read($, isHidden))) return next(e)
 
     const { Box, Text } = $.ui.resolve(e)
-    const shown = open.slice(0, room)
-    const rows = shown.map(({ item, mark }) => ({
-      item,
-      text: `${mark} ${item.title}${item.note ? ` (${item.note})` : ''}`,
+    const all = open.map(({ item, mark }) => ({
+      status: item.status,
+      lines: toLines(`${mark} ${item.title}${item.note ? ` (${item.note})` : ''}`, columns - 4),
     }))
-    const hidden = open.length - shown.length
-    const done = items.length - open.length
-    const footer = [hidden ? `+${hidden} more` : '', `${done} done`].filter(Boolean).join(', ')
-    const longest = Math.max(footer.length, ...rows.map(row => row.text.length))
-    const height = rows.length + 3
+    const fits = all.reduce((sum, one) => sum + one.lines.length, 0) <= room
+    const rows: { status: Status; text: string }[] = []
+    let shown = 0
+    for (const { status, lines } of all) {
+      if (rows.length + lines.length > (fits ? room : room - 1)) break
+      rows.push(...lines.map(text => ({ status, text })))
+      shown++
+    }
+    if (!fits) rows.push({ status: 'next', text: `+${all.length - shown} more, /track shows all` })
+    const height = rows.length + 2
 
     return (
       <Box width={0} height={1}>
@@ -277,21 +291,18 @@ export const register: Register = on => {
           anchor="above"
           right={0}
           bottom={floatRows - height}
-          width={Math.min(columns, longest + 4)}
+          width={Math.min(columns, Math.max(...rows.map(row => row.text.length)) + 4)}
           height={height}
           borderStyle="round"
           borderColor="promptBorder"
           paddingX={1}
           flexDirection="column"
         >
-          {rows.map(({ item, text }) => (
-            <Text bold={item.status === 'doing'} dimColor={item.status === 'next'} wrap="truncate-end">
+          {rows.map(({ status, text }) => (
+            <Text bold={status === 'doing'} dimColor={status === 'next'} wrap="truncate-end">
               {text}
             </Text>
           ))}
-          <Text dimColor wrap="truncate-end">
-            {footer}
-          </Text>
         </Box>
       </Box>
     )

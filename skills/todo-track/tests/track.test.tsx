@@ -72,14 +72,15 @@ test('start registers the tool and command, and the guide joins the prompt', asy
   expect(seen).toEqual(['tool track', 'command track'])
 })
 
+// What a 167-column terminal hands the hook.
 const BESIDE = {
   plugin: 'todo-track',
   component: 'BesidePrompt',
   requestId: 'beside',
-  props: { maxColumns: 20, floatRows: 30, floatColumns: 120, isWorking: false, view: {} },
+  props: { maxColumns: 20, floatRows: 9, floatColumns: 40, isWorking: false, view: {} },
 } as const
 
-test('the overlay grows with the open items and hides on request', async ($, on) => {
+test('the overlay is sized to its lines, wraps only long ones, and hides', async ($, on) => {
   mock.store(on)
   mock.clock(on)
   on('session.root', () => ({ value: '/repo' }))
@@ -88,56 +89,46 @@ test('the overlay grows with the open items and hides on request', async ($, on)
 
     return <Text>engine</Text>
   })
-  const frame = async () => {
-    const ui = await $.ui.mount({ ...BESIDE, surface: 'terminal' })
-    const boxes = await ui.findAll({ type: 'Box' })
-    const float = boxes.find(box => box.props.position === 'absolute')?.props
-    const footer = await ui.find({ type: 'Text', text: /done/ })
-    await ui.unmount()
-
-    return { height: float?.height, bottom: float?.bottom, footer: footer?.text }
-  }
-
-  expect(await frame()).toEqual({ height: undefined, bottom: undefined, footer: undefined })
-  await $.tool.call({ tool: TOOL, items: [{ title: 'A' }] } as never)
-  expect(await frame()).toEqual({ height: 4, bottom: 26, footer: '0 done' })
-  await $.tool.call({ tool: TOOL, items: [{ title: 'B' }, { title: 'C', status: 'done' }] } as never)
-  expect(await frame()).toEqual({ height: 5, bottom: 25, footer: '1 done' })
-  await $.tool.call({ tool: TOOL, items: Array.from({ length: 20 }, () => ({ title: 'x' })) } as never)
-  expect(await frame()).toEqual({ height: 15, bottom: 15, footer: '+10 more, 1 done' })
-
-  await $.command.run({ command: 'track', args: 'hide' } as never)
-  expect((await frame()).height).toBe(undefined)
-  await $.command.run({ command: 'track', args: 'show' } as never)
-  expect((await frame()).height).toBe(15)
-})
-
-test('the overlay leaves most of the transcript clear at common widths', async ($, on) => {
-  mock.store(on)
-  mock.clock(on)
-  on('session.root', () => ({ value: '/repo' }))
-  on('ui.render', ($, e) => {
-    const { Text } = $.ui.resolve(e)
-
-    return <Text>engine</Text>
-  })
-  const widthAt = async (floatColumns: number) => {
+  const frame = async (props: object = {}) => {
     const ui = await $.ui.mount({
       ...BESIDE,
-      props: { ...BESIDE.props, floatColumns },
+      props: { ...BESIDE.props, ...props },
       surface: 'terminal',
-    })
-    const boxes = await ui.findAll({ type: 'Box' })
+    } as typeof BESIDE & { surface: 'terminal' })
+    const float = (await ui.findAll({ type: 'Box' })).find(
+      box => box.props.position === 'absolute',
+    )?.props
+    const lines = (await ui.findAll({ type: 'Text' }))
+      .map(text => text.text)
+      // The engine's stand-in below is found too.
+      .filter(text => text !== 'engine')
     await ui.unmount()
 
-    return boxes.find(box => box.props.position === 'absolute')?.props.width
+    return { width: float?.width, height: float?.height, bottom: float?.bottom, lines }
   }
+  const add = (...titles: string[]) =>
+    $.tool.call({ tool: TOOL, items: titles.map(title => ({ title })) } as never)
 
-  await $.tool.call({ tool: TOOL, items: [{ title: 'Short' }] } as never)
+  expect((await frame()).lines).toEqual([])
+  await add('Short')
   // Mark, space, title, and the frame's four columns.
-  expect(await widthAt(167)).toBe(11)
-  await $.tool.call({ tool: TOOL, items: [{ title: 'long '.repeat(30) }] } as never)
-  expect(await widthAt(167)).toBe(44)
-  expect(await widthAt(80)).toBe(40)
-  expect(await widthAt(30)).toBe(undefined)
+  expect(await frame()).toEqual({ width: 11, height: 3, bottom: 6, lines: ['○ Short'] })
+  await add('Clean up the orphan compositions in the cluster')
+  expect(await frame()).toEqual({
+    width: 38,
+    height: 5,
+    bottom: 4,
+    lines: ['○ Short', '○ Clean up the orphan compositions', '  in the cluster'],
+  })
+  await add('A', 'B', 'C', 'D', 'E')
+  const full = await frame()
+  expect(full.height).toBe(9)
+  expect(full.bottom).toBe(0)
+  expect(full.lines.at(-1)).toBe('+2 more, /track shows all')
+  expect((await frame({ floatColumns: 12 })).lines).toEqual([])
+
+  await $.command.run({ command: 'track', args: 'hide' } as never)
+  expect((await frame()).lines).toEqual([])
+  await $.command.run({ command: 'track', args: 'show' } as never)
+  expect((await frame()).height).toBe(9)
 })

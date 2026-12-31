@@ -5,13 +5,13 @@ description: Explains and operates the todo-track mod for Claude Code, an overla
 
 # todo-track
 
-This folder is both a skill and a Claude Code mod. The mod (`.claude-plugin/`, `hooks/`) draws a top-right overlay and a pane, adds the `/track` command, and gives Claude the `mcp__todo-track__track` tool. It is Claude Code only: other agents can read this file but have no overlay, command, or tool.
+This folder is both a skill and a Claude Code mod. The mod (`.claude-plugin/`, `hooks/`) draws a floating overlay (right side, above the prompt) and a pane, adds the `/track` command, and gives Claude the `mcp__todo-track__track` tool. It is Claude Code only: other agents can read this file but have no overlay, command, or tool.
 
 ## Use it
 
 | The user wants | Do |
 |---|---|
-| See open items | Nothing: the overlay shows them, sized to the list, while any item is open. In a terminal it needs the fullscreen layout. |
+| See open items | Nothing: the overlay shows them, sized to the list, while any item is open. In a terminal it needs the fullscreen layout, which limits it to about 40 columns by 9 rows above the prompt; it cannot sit in the top corner. |
 | Hide or show the overlay | `/track hide`, `/track show` (remembered for every session) |
 | See the full list, with done items | `/track` opens it in a side pane |
 | Queue a request themselves | `/track add <text>` |
