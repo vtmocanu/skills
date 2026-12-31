@@ -111,3 +111,33 @@ test('the overlay grows with the open items and hides on request', async ($, on)
   await $.command.run({ command: 'track', args: 'show' } as never)
   expect((await frame()).height).toBe(15)
 })
+
+test('the overlay leaves most of the transcript clear at common widths', async ($, on) => {
+  mock.store(on)
+  mock.clock(on)
+  on('session.root', () => ({ value: '/repo' }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+
+    return <Text>engine</Text>
+  })
+  const widthAt = async (floatColumns: number) => {
+    const ui = await $.ui.mount({
+      ...BESIDE,
+      props: { ...BESIDE.props, floatColumns },
+      surface: 'terminal',
+    })
+    const boxes = await ui.findAll({ type: 'Box' })
+    await ui.unmount()
+
+    return boxes.find(box => box.props.position === 'absolute')?.props.width
+  }
+
+  await $.tool.call({ tool: TOOL, items: [{ title: 'Short' }] } as never)
+  // Mark, space, title, and the frame's four columns.
+  expect(await widthAt(167)).toBe(11)
+  await $.tool.call({ tool: TOOL, items: [{ title: 'long '.repeat(30) }] } as never)
+  expect(await widthAt(167)).toBe(44)
+  expect(await widthAt(80)).toBe(40)
+  expect(await widthAt(30)).toBe(undefined)
+})
