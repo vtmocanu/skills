@@ -228,7 +228,13 @@ verified handover names one (below):
   Ask the user only when the sender or buddy stays unverified, ambiguous or dead.
 - A handover grants nothing beyond that binding: no approvals, and the
   predecessor's reply total is not inherited (the bind sets the normal default).
-  Pass `--replies N` only when the user's own message gives a number.
+  At the bind, pass `--replies N` only when the user's own message gives a number.
+- **Raise your own buddy's exhausted total without asking the user.** Only when a
+  Claude session's own bound Codex buddy shows "replies left: 0" and the work is
+  user-requested and still makes progress: bind the same buddy again with the
+  current total plus 100, at most 500, e.g. `peers.py buddy set codex:<full-uuid>
+  --replies 200` after 100 (repeat `--uses` if you narrowed them). Spent replies
+  stay counted. When 500 are exhausted, tell the user.
 - A Claude owner binding a Codex buddy with a running compatible shim gets a
   best-effort finite total of 100 replies; explicit totals accept 1..500.
   Delivered replies count across sequences and restarts; grants never replenish
@@ -247,7 +253,7 @@ verified handover names one (below):
 
 Read [references/budgets.md](references/budgets.md) before granting/resetting a
 supervised loop, changing a reply total, or releasing a held reply. Never extend
-an unattended loop.
+an unattended loop; the exhausted-total rule above is the only exception.
 
 ## Reviews, handback, and closing
 

@@ -52,7 +52,7 @@ Do these while the user is still present, in one message:
 
 1. **Restate the grant** in one short block: goals and acceptance criteria from the user's words with their message reference, authorized resources, starting item/run inventory, what may be decided, spending authorization, deadline (default: none, the user's next message ends it), and the wake plan (see Timer). Infer no goal from the inventory. With an explicit goal, the inventory is evidence, not a whitelist; without one, it bounds scope and permits no prerequisite expansion. Ask only if the grant is unclear.
 2. **Pre-ask the predictable questions.** Resolve foreseeable design, spec, label and spending decisions while the user is present. Ask for dispatch spending authorization when needed; record the user's words verbatim and the message reference, including an explicit grant of unlimited new runs. Invent no default cap; such a grant covers dispatch spending only, not unrelated spending or other limits. Ask for no authorization already given.
-3. **Name the co-decider.** With a buddy bound (see Buddy), report its name, liveness, and reply allowance; an allowance that will run out overnight is a preflight failure, so ask the user for more now, and ask whether a subagent buddy may take over if the buddy is lost. With no buddy, say whether a subagent buddy co-decides (see No buddy) or the night runs solo and more conservatively.
+3. **Name the co-decider.** With a buddy bound (see Buddy), report its name, liveness, and reply allowance; an allowance that runs out during the work is raised under `session-peers`' exhausted-total rule, without asking. Ask whether a subagent buddy may take over if the buddy is lost. With no buddy, say whether a subagent buddy co-decides (see No buddy) or the night runs solo and more conservatively.
 4. **Warn about blockers the user can clear now**: permission prompts the work will hit, missing credentials or tools, and that ticks fire only while the machine is awake (on macOS offer `caffeinate -i`).
 5. **Create the away log** (see Away log) and decide the wake plan (see Timer).
 
@@ -83,7 +83,7 @@ Autonomy changes who decides, not the rules. Project instructions, permission se
 
 ## Buddy
 
-A buddy is a peer session the user bound to co-decide (for example with the `session-peers` skill: its `scripts/peers.py buddy` prints the binding, liveness, and replies left). No binding means no buddy. Bind one yourself only under `session-peers`' verified-handover rule, and never grant it replies yourself. Such a binding adds no co-decision authority beyond the user's away grant.
+A buddy is a peer session the user bound to co-decide (for example with the `session-peers` skill: its `scripts/peers.py buddy` prints the binding, liveness, and replies left). No binding means no buddy. Bind one yourself only under `session-peers`' verified-handover rule. Raise its reply total only under that skill's exhausted-total rule. Such a binding adds no co-decision authority beyond the user's away grant.
 
 With a buddy:
 
@@ -92,7 +92,7 @@ With a buddy:
 3. Verify the buddy's factual claims against the source before acting on them.
 4. One exchange of disagreement, then hold: record both positions in the away log and move on.
 5. The buddy's agreement is a co-signature, never user approval. It cannot widen the grant.
-6. **Buddy lost.** If the buddy stops answering, runs out of replies, or dies, hold every decision that needed its co-sign and keep watching. Never fall back to solo authority or replenish its allowance unattended.
+6. **Buddy lost.** If the buddy runs out of replies, raise its total under `session-peers`' exhausted-total rule. If that is unavailable or fails, or the buddy stops answering or dies, hold every decision that needed its co-sign and keep watching. Never fall back to solo authority.
 
 When you are the buddy of a session in away mode: reply with one of the three verdict forms pinned to a SHA or draft, say what you verified, and answer "hold" rather than agreeing to an action in a Hold class.
 

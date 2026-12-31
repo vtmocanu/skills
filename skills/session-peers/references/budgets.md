@@ -6,7 +6,7 @@
   binding may receive, counting every delivered reply (the default first three included),
   across sequences (another peer, a direct Codex turn, 30 idle minutes) and
   shim restarts. It is never replenished; once spent, the default cap of 3 per
-  sequence applies again. It is bound to this session and that buddy, and a
+  sequence applies again until you raise the total (below). It is bound to this session and that buddy, and a
   thread carries one owner's total at a time. A second owner is refused while
   the first is live or unverified. `buddy clear` or binding another buddy revokes
   it and fails, keeping the binding, if the revoke cannot be written; `budget reset`,
@@ -27,6 +27,19 @@ Reclamation starts a fresh successor binding and retires only the old total's
 metadata; it preserves unrelated buddy settings. A stale clear cannot revoke a
 successor's grant, and a retry never replenishes that binding's spent replies.
 A busy retired-owner lock refuses the bind without changes; retry later.
+
+**Raising an exhausted total.** A Claude session does this without asking the user,
+only for its own bound Codex buddy at "replies left: 0" and user-requested work that
+still makes progress: bind the same buddy again with the current total plus 100, at
+most 500.
+
+```bash
+<this skill's directory>/scripts/peers.py buddy set codex:<full-uuid> --replies 200
+```
+
+The binding keeps its spent count and the higher total, so 100 of 100 becomes 100
+of 200. Repeat `--uses` if you narrowed them. `budget allow` and `budget reset` do
+not change this total. When 500 are exhausted, tell the user.
 
 **Longer loops.** A bound Codex buddy's total usually covers a whole working
 session. For another peer, or a buddy bound without a total, raise the reply
